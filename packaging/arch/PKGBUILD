@@ -1,0 +1,44 @@
+# Maintainer: Anda <email@contoh.com>
+#
+# PKGBUILD untuk membangun Flogic menjadi paket pacman dari pohon sumber ini:
+#   cd packaging/arch && makepkg -sf     # bangun
+#   cd packaging/arch && makepkg -sfi    # bangun lalu pasang
+# (atau dari akar proyek: ./scripts/build-linux.sh pkg)
+#
+# Catatan: ini PKGBUILD "lokal" (membangun dari folder proyek, bukan mengunduh tarball).
+# Untuk diterbitkan di AUR, ganti `source=()` dengan arsip rilis/git dan sesuaikan build().
+
+pkgname=flogic
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Flogic — editor flowchart dan pseudocode interaktif (Tauri)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/USERNAME/REPO'
+license=('custom')
+depends=('webkit2gtk-4.1' 'gtk3')
+# 'rust' juga dipenuhi oleh paket 'rustup' (rustup menyediakan 'rust'); pastikan sudah: rustup default stable
+makedepends=('nodejs' 'npm' 'rust' 'git' 'pkgconf' 'openssl' 'librsvg' 'libappindicator-gtk3' 'patchelf')
+options=('!lto')
+source=()
+sha256sums=()
+
+_root="$(cd "$startdir/../.." && pwd)"
+
+build() {
+  cd "$_root"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  npm ci
+  # `tauri build --no-bundle` mengaktifkan custom-protocol (aset web ikut tertanam di biner).
+  npx tauri build --no-bundle
+}
+
+package() {
+  install -Dm755 "$srcdir/target/release/flogic" "$pkgdir/usr/bin/flogic"
+  install -Dm644 "$startdir/flogic.desktop" "$pkgdir/usr/share/applications/flogic.desktop"
+
+  local icons="$_root/src-tauri/icons"
+  install -Dm644 "$icons/32x32.png"       "$pkgdir/usr/share/icons/hicolor/32x32/apps/flogic.png"
+  install -Dm644 "$icons/128x128.png"     "$pkgdir/usr/share/icons/hicolor/128x128/apps/flogic.png"
+  install -Dm644 "$icons/128x128@2x.png"  "$pkgdir/usr/share/icons/hicolor/256x256/apps/flogic.png"
+  install -Dm644 "$icons/icon.png"        "$pkgdir/usr/share/icons/hicolor/512x512/apps/flogic.png"
+}

@@ -1,0 +1,123 @@
+name: Build Flogic (Windows, Linux, Android)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04        # Linux x86_64: .deb .rpm .AppImage
+            args: ''
+          - platform: ubuntu-22.04-arm    # Linux ARM64. Hanya tersedia untuk repo PUBLIK; hapus 2 baris ini jika repo privat.
+            args: ''
+          - platform: windows-latest      # Windows: .msi .exe
+            args: ''
+          # macOS belum diaktifkan. Untuk nanti, tambahkan:
+          #   - platform: macos-latest
+          #     args: '--target aarch64-apple-darwin'
+          # (dan tambahkan `targets: aarch64-apple-darwin` pada langkah dtolnay/rust-toolchain)
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ''
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Dependensi Linux
+        if: startsWith(matrix.platform, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf rpm
+
+      - run: npm ci
+
+      - run: npm run test:flogic
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: 'Flogic ${{ github.ref_name }}'
+          releaseBody: 'Installer Flogic Desktop: Windows (.msi/.exe), Linux (.deb/.rpm/.AppImage), dan APK Android.'
+          releaseDraft: true
+          uploadWorkflowArtifacts: true
+          args: ${{ matrix.args }}
+
+  android:
+    runs-on: ubuntu-22.04
+    env:
+      # true bila secret keystore diisi → build rilis bertanda tangan; jika tidak → APK debug (bisa langsung dipasang).
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: SDK & NDK Android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+
+      - run: npm ci
+
+      - run: npm run test:flogic
+
+      - name: Keystore rilis
+        if: env.HAS_KEYSTORE == 'true'
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > src-tauri/gen/android/release.keystore
+          cat > src-tauri/gen/android/keystore.properties <<PROPS
+          storeFile=../release.keystore
+          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          PROPS
+
+      - name: Build APK (rilis bertanda tangan)
+        if: env.HAS_KEYSTORE == 'true'
+        run: npm run android:build
+
+      - name: Build APK (debug)
+        if: env.HAS_KEYSTORE != 'true'
+        run: npm run android:build:debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flogic-android-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

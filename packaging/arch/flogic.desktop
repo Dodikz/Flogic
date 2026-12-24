@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Flogic
+GenericName=Flowchart dan Pseudocode
+Comment=Editor flowchart interaktif dengan eksekusi langkah demi langkah
+Exec=flogic
+Icon=flogic
+Terminal=false
+Categories=Education;Development;
+StartupWMClass=flogic
